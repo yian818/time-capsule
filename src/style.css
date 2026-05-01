@@ -1,0 +1,261 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
+  min-height: 100vh;
+  color: #333;
+  line-height: 1.6;
+}
+
+#app {
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 20px;
+  min-height: 100vh;
+}
+
+.container {
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 16px;
+  padding: 30px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(10px);
+}
+
+.title {
+  text-align: center;
+  font-size: 2rem;
+  font-weight: 300;
+  color: #2c3e50;
+  margin-bottom: 30px;
+  letter-spacing: 8px;
+}
+
+.form-group {
+  margin-bottom: 20px;
+}
+
+.form-label {
+  display: block;
+  font-size: 0.9rem;
+  color: #5a6c7d;
+  margin-bottom: 8px;
+  letter-spacing: 2px;
+}
+
+.textarea {
+  width: 100%;
+  padding: 15px;
+  border: 1px solid #e0e4e8;
+  border-radius: 10px;
+  font-size: 1rem;
+  font-family: inherit;
+  resize: vertical;
+  min-height: 150px;
+  background: rgba(255, 255, 255, 0.7);
+  transition: all 0.3s ease;
+  color: #2c3e50;
+}
+
+.textarea:focus {
+  outline: none;
+  border-color: #a8c5db;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 3px rgba(168, 197, 219, 0.2);
+}
+
+.textarea::placeholder {
+  color: #aab5c0;
+}
+
+.input {
+  width: 100%;
+  padding: 12px 15px;
+  border: 1px solid #e0e4e8;
+  border-radius: 10px;
+  font-size: 1rem;
+  font-family: inherit;
+  background: rgba(255, 255, 255, 0.7);
+  transition: all 0.3s ease;
+  color: #2c3e50;
+}
+
+.input:focus {
+  outline: none;
+  border-color: #a8c5db;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 3px rgba(168, 197, 219, 0.2);
+}
+
+.input::placeholder {
+  color: #aab5c0;
+}
+
+.btn {
+  width: 100%;
+  padding: 14px;
+  border: none;
+  border-radius: 10px;
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: 3px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  font-family: inherit;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+}
+
+.btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 25px rgba(102, 126, 234, 0.3);
+}
+
+.btn-primary:active {
+  transform: translateY(0);
+}
+
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.7);
+  color: #5a6c7d;
+  border: 1px solid #e0e4e8;
+}
+
+.btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.9);
+  transform: translateY(-2px);
+}
+
+.capsule-list {
+  margin-top: 30px;
+}
+
+.capsule-list-title {
+  font-size: 1.1rem;
+  color: #5a6c7d;
+  margin-bottom: 15px;
+  letter-spacing: 2px;
+  text-align: center;
+}
+
+.capsule-item {
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 15px;
+  border: 1px solid #e0e4e8;
+  transition: all 0.3s ease;
+}
+
+.capsule-item:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06);
+}
+
+.capsule-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.capsule-date {
+  font-size: 0.85rem;
+  color: #8a9ba8;
+}
+
+.capsule-status {
+  font-size: 0.8rem;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-weight: 500;
+}
+
+.status-locked {
+  background: rgba(255, 193, 7, 0.2);
+  color: #d39e00;
+}
+
+.status-ready {
+  background: rgba(40, 167, 69, 0.2);
+  color: #28a745;
+}
+
+.status-opened {
+  background: rgba(108, 117, 125, 0.2);
+  color: #6c757d;
+}
+
+.capsule-countdown {
+  font-size: 0.9rem;
+  color: #5a6c7d;
+  margin-bottom: 12px;
+  text-align: center;
+  letter-spacing: 1px;
+}
+
+.capsule-content {
+  background: rgba(248, 249, 250, 0.9);
+  border-radius: 8px;
+  padding: 15px;
+  font-size: 0.95rem;
+  line-height: 1.8;
+  color: #2c3e50;
+  white-space: pre-wrap;
+}
+
+.capsule-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.btn-small {
+  padding: 10px 20px;
+  font-size: 0.9rem;
+  width: auto;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 40px 20px;
+  color: #8a9ba8;
+}
+
+.empty-icon {
+  font-size: 3rem;
+  margin-bottom: 15px;
+}
+
+.empty-text {
+  font-size: 0.95rem;
+  letter-spacing: 2px;
+}
+
+.success-message {
+  text-align: center;
+  padding: 20px;
+  background: rgba(40, 167, 69, 0.1);
+  border-radius: 10px;
+  margin-bottom: 20px;
+  color: #28a745;
+  letter-spacing: 2px;
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.3s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
