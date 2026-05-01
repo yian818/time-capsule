@@ -25,7 +25,9 @@
               class="textarea"
               placeholder="写下你想对未来的自己说的话..."
               :disabled="saving"
+              @input="validateContent"
             ></textarea>
+            <div v-if="contentError" class="error-text">{{ contentError }}</div>
           </div>
 
           <div class="form-group">
@@ -38,7 +40,9 @@
               class="input"
               placeholder="输入封存天数（1-3650）"
               :disabled="saving"
+              @input="validateDays"
             />
+            <div v-if="daysError" class="error-text">{{ daysError }}</div>
           </div>
 
           <button class="btn btn-primary" @click="createCapsule" :disabled="!canCreate || saving">
@@ -46,7 +50,7 @@
           </button>
         </div>
 
-        <div v-else-if="showDetail && !loading" key="detail" class="detail-section">
+        <div v-else-if="showDetail && !loading && selectedCapsule" key="detail" class="detail-section">
           <div class="capsule-header">
             <span class="capsule-date">{{ formatDate(selectedCapsule.createdAt) }}</span>
             <span class="capsule-status" :class="getStatusClass(selectedCapsule)">
@@ -80,6 +84,13 @@
             >
               {{ opening ? '打开中...' : '打开胶囊' }}
             </button>
+            <button 
+              class="btn btn-danger btn-small" 
+              @click="confirmDeleteCapsule(selectedCapsule)"
+              :disabled="deleting"
+            >
+              {{ deleting ? '删除中...' : '删除' }}
+            </button>
             <button class="btn btn-secondary btn-small" @click="backToList">
               返回
             </button>
@@ -90,23 +101,31 @@
       <template v-if="!showDetail && !loading">
         <Transition name="fade">
           <div v-if="capsules.length > 0" class="capsule-list">
-            <h3 class="capsule-list-title">我的胶囊</h3>
+            <h3 class="capsule-list-title">我的胶囊 ({{ capsules.length }})</h3>
             <TransitionGroup name="list">
               <div
                 v-for="capsule in capsules"
                 :key="capsule.id"
                 class="capsule-item"
-                @click="showCapsuleDetail(capsule)"
               >
-                <div class="capsule-header">
-                  <span class="capsule-date">{{ formatDate(capsule.createdAt) }}</span>
-                  <span class="capsule-status" :class="getStatusClass(capsule)">
-                    {{ getStatusText(capsule) }}
-                  </span>
+                <div class="capsule-item-content" @click="showCapsuleDetail(capsule)">
+                  <div class="capsule-header">
+                    <span class="capsule-date">{{ formatDate(capsule.createdAt) }}</span>
+                    <span class="capsule-status" :class="getStatusClass(capsule)">
+                      {{ getStatusText(capsule) }}
+                    </span>
+                  </div>
+                  <div class="capsule-countdown">
+                    {{ getCountdownText(capsule) }}
+                  </div>
                 </div>
-                <div class="capsule-countdown">
-                  {{ getCountdownText(capsule) }}
-                </div>
+                <button 
+                  class="capsule-delete-btn" 
+                  @click.stop="confirmDeleteCapsule(capsule)"
+                  title="删除此胶囊"
+                >
+                  ✕
+                </button>
               </div>
             </TransitionGroup>
           </div>
@@ -122,33 +141,69 @@
           </div>
         </Transition>
       </template>
+
+      <Transition name="fade">
+        <div v-if="confirmDialog.show" class="dialog-overlay" @click.self="closeConfirmDialog">
+          <div class="dialog">
+            <div class="dialog-title">{{ confirmDialog.title }}</div>
+            <div class="dialog-content">{{ confirmDialog.message }}</div>
+            <div class="dialog-actions">
+              <button class="btn btn-secondary btn-small" @click="closeConfirmDialog">
+                取消
+              </button>
+              <button 
+                class="btn btn-danger btn-small" 
+                @click="executeConfirmAction"
+                :disabled="deleting"
+              >
+                {{ deleting ? '处理中...' : confirmDialog.confirmText }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 
 const STORAGE_KEY = 'time_capsule_data'
+const STORAGE_VERSION = '1.0.0'
+const STORAGE_WRITE_LOCK_KEY = 'time_capsule_write_lock'
 
 const capsules = ref([])
 const newCapsule = ref({
   content: '',
   days: 1
 })
+const contentError = ref('')
+const daysError = ref('')
 const showDetail = ref(false)
 const selectedCapsuleId = ref(null)
 const loading = ref(true)
 const saving = ref(false)
 const opening = ref(false)
+const deleting = ref(false)
 const message = ref({
   show: false,
   text: '',
   type: 'success'
 })
 
+const confirmDialog = ref({
+  show: false,
+  title: '',
+  message: '',
+  confirmText: '确认',
+  action: null
+})
+
 let countdownTimer = null
 let messageTimer = null
+let storageEventHandler = null
+let currentWriteLock = null
 
 const selectedCapsule = computed(() => {
   if (!selectedCapsuleId.value) return null
@@ -158,10 +213,12 @@ const selectedCapsule = computed(() => {
 const canCreate = computed(() => {
   return newCapsule.value.content.trim() !== '' && 
          newCapsule.value.days >= 1 && 
-         newCapsule.value.days <= 3650
+         newCapsule.value.days <= 3650 &&
+         !contentError.value &&
+         !daysError.value
 })
 
-function showMessage(text, type = 'success') {
+function showMessage(text, type = 'success', duration = 3000) {
   if (messageTimer) {
     clearTimeout(messageTimer)
   }
@@ -172,36 +229,202 @@ function showMessage(text, type = 'success') {
   }
   messageTimer = setTimeout(() => {
     message.value.show = false
-  }, 3000)
+  }, duration)
+}
+
+function validateContent() {
+  const content = newCapsule.value.content.trim()
+  if (content.length > 10000) {
+    contentError.value = '内容过长，最多支持 10000 字'
+  } else if (content.length === 0) {
+    contentError.value = ''
+  } else {
+    contentError.value = ''
+  }
+}
+
+function validateDays() {
+  const days = newCapsule.value.days
+  if (days < 1) {
+    daysError.value = '最少封存 1 天'
+  } else if (days > 3650) {
+    daysError.value = '最多封存 3650 天（约10年）'
+  } else if (!Number.isInteger(days)) {
+    daysError.value = '请输入整数'
+  } else {
+    daysError.value = ''
+  }
+}
+
+function generateStorageId() {
+  return `tc_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
+}
+
+function acquireWriteLock() {
+  const lockId = generateStorageId()
+  const now = Date.now()
+  const lockData = {
+    id: lockId,
+    timestamp: now,
+    expires: now + 5000
+  }
+  
+  try {
+    const existingLock = localStorage.getItem(STORAGE_WRITE_LOCK_KEY)
+    if (existingLock) {
+      const existing = JSON.parse(existingLock)
+      if (existing.expires > now) {
+        return null
+      }
+    }
+    
+    localStorage.setItem(STORAGE_WRITE_LOCK_KEY, JSON.stringify(lockData))
+    currentWriteLock = lockId
+    return lockId
+  } catch (e) {
+    console.error('获取写入锁失败:', e)
+    return null
+  }
+}
+
+function releaseWriteLock() {
+  if (currentWriteLock) {
+    try {
+      const lockData = localStorage.getItem(STORAGE_WRITE_LOCK_KEY)
+      if (lockData) {
+        const lock = JSON.parse(lockData)
+        if (lock.id === currentWriteLock) {
+          localStorage.removeItem(STORAGE_WRITE_LOCK_KEY)
+        }
+      }
+    } catch (e) {
+      console.error('释放写入锁失败:', e)
+    }
+    currentWriteLock = null
+  }
+}
+
+function buildStorageData() {
+  return {
+    version: STORAGE_VERSION,
+    lastUpdated: Date.now(),
+    capsules: capsules.value.map(c => ({
+      id: c.id,
+      content: c.content,
+      createdAt: c.createdAt,
+      days: c.days,
+      opened: c.opened,
+      openedAt: c.openedAt
+    }))
+  }
+}
+
+function parseStorageData(data) {
+  if (!data) return null
+  
+  try {
+    const parsed = JSON.parse(data)
+    
+    if (Array.isArray(parsed)) {
+      return {
+        version: '0.0.0',
+        lastUpdated: Date.now(),
+        capsules: parsed
+      }
+    }
+    
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.capsules)) {
+      return parsed
+    }
+    
+    return null
+  } catch (e) {
+    console.error('解析存储数据失败:', e)
+    return null
+  }
 }
 
 function loadCapsules() {
   try {
     const data = localStorage.getItem(STORAGE_KEY)
-    if (data) {
-      const parsed = JSON.parse(data)
-      if (Array.isArray(parsed)) {
-        capsules.value = parsed
-      } else {
-        capsules.value = []
-      }
+    const parsed = parseStorageData(data)
+    
+    if (parsed && Array.isArray(parsed.capsules)) {
+      capsules.value = parsed.capsules
+        .map(c => validateAndMigrateCapsule(c))
+        .filter(c => c !== null)
+        .sort((a, b) => b.createdAt - a.createdAt)
     } else {
       capsules.value = []
     }
   } catch (e) {
     console.error('加载数据失败:', e)
     capsules.value = []
+    showMessage('数据加载失败，已重置为初始状态', 'error')
+  }
+}
+
+function validateAndMigrateCapsule(capsule) {
+  if (!capsule || typeof capsule !== 'object') return null
+  if (typeof capsule.id !== 'string' || !capsule.id) return null
+  if (typeof capsule.content !== 'string') return null
+  if (typeof capsule.createdAt !== 'number' || capsule.createdAt <= 0) return null
+  if (typeof capsule.days !== 'number' || capsule.days < 1) return null
+  if (typeof capsule.opened !== 'boolean') {
+    capsule.opened = false
+  }
+  if (capsule.openedAt !== null && (typeof capsule.openedAt !== 'number' || capsule.openedAt <= 0)) {
+    capsule.openedAt = null
+  }
+  
+  return {
+    id: capsule.id,
+    content: capsule.content,
+    createdAt: capsule.createdAt,
+    days: capsule.days,
+    opened: capsule.opened,
+    openedAt: capsule.openedAt
   }
 }
 
 function saveCapsules() {
+  const lockId = acquireWriteLock()
+  if (!lockId) {
+    showMessage('系统繁忙，请稍后再试', 'warning')
+    return false
+  }
+
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(capsules.value))
+    const storageData = buildStorageData()
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(storageData))
     return true
   } catch (e) {
     console.error('保存数据失败:', e)
-    showMessage('保存失败，请检查浏览器存储权限', 'error')
+    
+    if (e.name === 'QuotaExceededError' || e.code === 22) {
+      showMessage('存储空间不足，请删除一些胶囊', 'error')
+    } else {
+      showMessage('保存失败，请检查浏览器存储权限', 'error')
+    }
     return false
+  } finally {
+    releaseWriteLock()
+  }
+}
+
+function handleStorageChange(event) {
+  if (event.key === STORAGE_KEY && event.newValue !== event.oldValue) {
+    if (currentWriteLock) {
+      return
+    }
+    
+    nextTick(() => {
+      loadCapsules()
+      
+      if (selectedCapsuleId.value && selectedCapsule.value) {
+        showMessage('数据已从其他标签页同步', 'warning', 2000)
+      }
+    })
   }
 }
 
@@ -209,16 +432,18 @@ async function createCapsule() {
   if (!canCreate.value || saving.value) return
 
   saving.value = true
+  validateContent()
+  validateDays()
   
   try {
     await new Promise(resolve => setTimeout(resolve, 300))
     
     const now = Date.now()
     const capsule = {
-      id: now.toString(),
+      id: generateStorageId(),
       content: newCapsule.value.content.trim(),
       createdAt: now,
-      days: newCapsule.value.days,
+      days: Math.max(1, Math.min(3650, Math.floor(newCapsule.value.days))),
       opened: false,
       openedAt: null
     }
@@ -230,10 +455,69 @@ async function createCapsule() {
         content: '',
         days: 1
       }
+      contentError.value = ''
+      daysError.value = ''
       showMessage('✨ 胶囊已成功封存，等待时间的礼物', 'success')
     }
   } finally {
     saving.value = false
+  }
+}
+
+function confirmDeleteCapsule(capsule) {
+  if (!capsule) return
+  
+  confirmDialog.value = {
+    show: true,
+    title: '确认删除',
+    message: `确定要删除这个时光胶囊吗？\n封存时间：${formatDate(capsule.createdAt)}\n\n此操作无法撤销。`,
+    confirmText: '删除',
+    action: () => deleteCapsule(capsule.id)
+  }
+}
+
+function closeConfirmDialog() {
+  confirmDialog.value = {
+    show: false,
+    title: '',
+    message: '',
+    confirmText: '确认',
+    action: null
+  }
+}
+
+async function executeConfirmAction() {
+  if (confirmDialog.value.action) {
+    await confirmDialog.value.action()
+  }
+  closeConfirmDialog()
+}
+
+async function deleteCapsule(capsuleId) {
+  if (deleting.value) return
+  
+  deleting.value = true
+  
+  try {
+    await new Promise(resolve => setTimeout(resolve, 200))
+    
+    const index = capsules.value.findIndex(c => c.id === capsuleId)
+    if (index === -1) {
+      showMessage('胶囊不存在', 'error')
+      return
+    }
+    
+    if (selectedCapsuleId.value === capsuleId) {
+      backToList()
+    }
+    
+    capsules.value.splice(index, 1)
+    
+    if (saveCapsules()) {
+      showMessage('胶囊已删除', 'success')
+    }
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -332,8 +616,10 @@ async function openCapsule() {
     if (index !== -1) {
       capsules.value[index].opened = true
       capsules.value[index].openedAt = Date.now()
-      saveCapsules()
-      showMessage('🎁 成功打开时光胶囊！', 'success')
+      
+      if (saveCapsules()) {
+        showMessage('🎁 成功打开时光胶囊！', 'success')
+      }
     }
   } finally {
     opening.value = false
@@ -349,9 +635,15 @@ function startCountdownTimer() {
   if (countdownTimer) {
     clearInterval(countdownTimer)
   }
+  
+  const hasLockedCapsules = capsules.value.some(c => !c.opened && !isCapsuleReady(c))
+  if (!hasLockedCapsules) {
+    return
+  }
+  
   countdownTimer = setInterval(() => {
-    const hasLockedCapsules = capsules.value.some(c => !c.opened && !isCapsuleReady(c))
-    if (!hasLockedCapsules && countdownTimer) {
+    const stillLocked = capsules.value.some(c => !c.opened && !isCapsuleReady(c))
+    if (!stillLocked && countdownTimer) {
       clearInterval(countdownTimer)
       countdownTimer = null
     }
@@ -361,9 +653,12 @@ function startCountdownTimer() {
 onMounted(async () => {
   loading.value = true
   try {
-    await new Promise(resolve => setTimeout(resolve, 500))
+    await new Promise(resolve => setTimeout(resolve, 300))
     loadCapsules()
     startCountdownTimer()
+    
+    storageEventHandler = (e) => handleStorageChange(e)
+    window.addEventListener('storage', storageEventHandler)
   } finally {
     loading.value = false
   }
@@ -372,10 +667,17 @@ onMounted(async () => {
 onUnmounted(() => {
   if (countdownTimer) {
     clearInterval(countdownTimer)
+    countdownTimer = null
   }
   if (messageTimer) {
     clearTimeout(messageTimer)
+    messageTimer = null
   }
+  if (storageEventHandler) {
+    window.removeEventListener('storage', storageEventHandler)
+    storageEventHandler = null
+  }
+  releaseWriteLock()
 })
 
 watch(() => capsules.value.length, () => {
@@ -439,10 +741,27 @@ watch(() => capsules.value.length, () => {
   border: 1px solid rgba(255, 193, 7, 0.2);
 }
 
+.error-text {
+  color: #dc3545;
+  font-size: 0.85rem;
+  margin-top: 5px;
+  letter-spacing: 1px;
+}
+
 .btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
   transform: none !important;
+}
+
+.btn-danger {
+  background: linear-gradient(135deg, #f56565 0%, #e53e3e 100%);
+  color: white;
+}
+
+.btn-danger:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 25px rgba(245, 101, 101, 0.3);
 }
 
 .fade-enter-active,
@@ -489,5 +808,84 @@ watch(() => capsules.value.length, () => {
 .input:disabled {
   background: rgba(240, 240, 240, 0.7);
   cursor: not-allowed;
+}
+
+.capsule-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.capsule-item-content {
+  flex: 1;
+  cursor: pointer;
+}
+
+.capsule-delete-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(220, 53, 69, 0.1);
+  color: #dc3545;
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+  margin-top: 5px;
+}
+
+.capsule-delete-btn:hover {
+  background: rgba(220, 53, 69, 0.2);
+  transform: scale(1.1);
+}
+
+.dialog-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 20px;
+}
+
+.dialog {
+  background: white;
+  border-radius: 16px;
+  padding: 24px;
+  max-width: 400px;
+  width: 100%;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+}
+
+.dialog-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #2c3e50;
+  margin-bottom: 12px;
+  letter-spacing: 1px;
+}
+
+.dialog-content {
+  color: #5a6c7d;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  white-space: pre-line;
+  margin-bottom: 20px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
 }
 </style>
